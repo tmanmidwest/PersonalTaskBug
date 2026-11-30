@@ -198,7 +198,11 @@ export async function listItems(userId: string, filter: ListItemsFilter = {}) {
     where: {
       project: {
         ownerId: userId,
-        ...(filter.projectKey ? { key: filter.projectKey.toUpperCase() } : {}),
+        // Archived projects drop out of cross-project lists, but asking for one
+        // by key still returns its items.
+        ...(filter.projectKey
+          ? { key: filter.projectKey.toUpperCase() }
+          : { archived: false }),
       },
       ...(filter.type ? { type: filter.type } : {}),
       ...(filter.q

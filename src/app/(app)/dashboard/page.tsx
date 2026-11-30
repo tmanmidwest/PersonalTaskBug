@@ -17,7 +17,8 @@ const OPEN = { OR: [{ status: null }, { status: { isDone: false } }] };
 
 export default async function DashboardPage() {
   const user = await requireUser();
-  const mine = { project: { ownerId: user.id } };
+  // Archived projects are put away, so they stay out of the dashboard.
+  const mine = { project: { ownerId: user.id, archived: false } };
   const startOfToday = new Date();
   startOfToday.setHours(0, 0, 0, 0);
   const weekAhead = new Date(startOfToday);

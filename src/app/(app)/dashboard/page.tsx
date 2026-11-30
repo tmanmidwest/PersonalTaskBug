@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/session";
-import { ItemType, Priority } from "@prisma/client";
+import { ItemRow } from "@/components/item-row";
+import { OPEN_WHERE as OPEN, dueWindow, itemsHref } from "@/lib/item-filters";
 import {
   TYPE_META,
   PRIORITY_META,
@@ -13,15 +14,10 @@ import {
 
 export const dynamic = "force-dynamic";
 
-const OPEN = { OR: [{ status: null }, { status: { isDone: false } }] };
-
 export default async function DashboardPage() {
   const user = await requireUser();
   const mine = { project: { ownerId: user.id } };
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
-  const weekAhead = new Date(startOfToday);
-  weekAhead.setDate(weekAhead.getDate() + 7);
+  const { startOfToday, weekAhead } = dueWindow();
 
   const [
     openCount,
@@ -32,6 +28,7 @@ export default async function DashboardPage() {
     byPriority,
     projects,
     activities,
+    upNext,
   ] = await Promise.all([
     prisma.item.count({ where: { ...mine, ...OPEN } }),
     prisma.item.count({
@@ -65,6 +62,15 @@ export default async function DashboardPage() {
         item: { select: { id: true, title: true, project: { select: { key: true } }, number: true } },
       },
     }),
+    prisma.item.findMany({
+      where: { ...mine, ...OPEN, dueDate: { lt: weekAhead } },
+      orderBy: [{ dueDate: "asc" }, { priority: "desc" }],
+      take: 6,
+      include: {
+        project: { select: { key: true, name: true } },
+        status: { select: { name: true, color: true } },
+      },
+    }),
   ]);
 
   const typeCounts = new Map(byType.map((r) => [r.type, r._count]));
@@ -82,11 +88,48 @@ export default async function DashboardPage() {
       <h1 className="mb-5 text-2xl font-bold">Dashboard</h1>
 
       <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat label="Open" value={openCount} tone="#6366f1" />
-        <Stat label="Overdue" value={overdue} tone="#ef4444" emphasize={overdue > 0} />
-        <Stat label="Due this week" value={dueThisWeek} tone="#f59e0b" />
-        <Stat label="Completed" value={doneCount} tone="#22c55e" />
+        <Stat label="Open" value={openCount} tone="#6366f1" href={itemsHref({})} />
+        <Stat
+          label="Overdue"
+          value={overdue}
+          tone="#ef4444"
+          emphasize={overdue > 0}
+          href={itemsHref({ due: "overdue" })}
+        />
+        <Stat
+          label="Due this week"
+          value={dueThisWeek}
+          tone="#f59e0b"
+          href={itemsHref({ due: "week" })}
+        />
+        <Stat
+          label="Completed"
+          value={doneCount}
+          tone="#22c55e"
+          href={itemsHref({ state: "done" })}
+        />
       </div>
+
+      {upNext.length > 0 && (
+        <div className="mb-5">
+          <Panel
+            title="Up next"
+            action={
+              upNext.length < overdue + dueThisWeek ? (
+                <Link href={itemsHref({ due: overdue > 0 ? "overdue" : "week" })}>
+                  See all →
+                </Link>
+              ) : undefined
+            }
+          >
+            <div className="space-y-2">
+              {upNext.map((item) => (
+                <ItemRow key={item.id} item={item} showProject />
+              ))}
+            </div>
+          </Panel>
+        </div>
+      )}
 
       <div className="grid gap-5 md:grid-cols-2">
         <Panel title="Open by type">
@@ -95,6 +138,7 @@ export default async function DashboardPage() {
               label: `${TYPE_META[t].icon} ${TYPE_META[t].label}`,
               value: typeCounts.get(t) ?? 0,
               color: TYPE_META[t].color,
+              href: itemsHref({ type: t }),
             }))}
           />
         </Panel>
@@ -105,6 +149,7 @@ export default async function DashboardPage() {
               label: PRIORITY_META[p].label,
               value: priorityCounts.get(p) ?? 0,
               color: PRIORITY_META[p].color,
+              href: itemsHref({ priority: p }),
             }))}
           />
         </Panel>
@@ -115,7 +160,7 @@ export default async function DashboardPage() {
               label: p.name,
               value: projectCounts.get(p.id) ?? 0,
               color: p.color,
-              href: `/projects/${p.key}`,
+              href: itemsHref({ project: p.key }),
             }))}
           />
         </Panel>
@@ -157,32 +202,53 @@ function Stat({
   label,
   value,
   tone,
+  href,
   emphasize = false,
 }: {
   label: string;
   value: number;
   tone: string;
+  href: string;
   emphasize?: boolean;
 }) {
   return (
-    <div
-      className="rounded-2xl border bg-white p-4"
+    <Link
+      href={href}
+      className="group block rounded-2xl border bg-white p-4 transition hover:-translate-y-0.5 hover:shadow-md active:translate-y-0"
       style={{ borderColor: emphasize ? tone : "#e2e8f0" }}
     >
       <div className="text-3xl font-bold" style={{ color: tone }}>
         {value}
       </div>
-      <div className="mt-1 text-xs font-medium text-slate-500">{label}</div>
-    </div>
+      <div className="mt-1 flex items-center justify-between text-xs font-medium text-slate-500">
+        <span>{label}</span>
+        <span className="text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-slate-500">
+          →
+        </span>
+      </div>
+    </Link>
   );
 }
 
-function Panel({ title, children }: { title: string; children: React.ReactNode }) {
+function Panel({
+  title,
+  action,
+  children,
+}: {
+  title: string;
+  action?: React.ReactNode;
+  children: React.ReactNode;
+}) {
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-5">
-      <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-400">
-        {title}
-      </h2>
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-400">
+          {title}
+        </h2>
+        {action && (
+          <span className="text-xs font-medium text-brand-700 hover:underline">{action}</span>
+        )}
+      </div>
       {children}
     </div>
   );
@@ -215,12 +281,16 @@ function BarList({ rows }: { rows: Row[] }) {
             <span className="w-6 shrink-0 text-right text-sm font-semibold tabular-nums">
               {r.value}
             </span>
+            {r.href && <span className="shrink-0 text-slate-300">›</span>}
           </div>
         );
         return (
           <li key={r.label}>
             {r.href ? (
-              <Link href={r.href} className="block hover:opacity-80">
+              <Link
+                href={r.href}
+                className="-mx-2 block rounded-lg px-2 py-1 transition hover:bg-slate-50 active:bg-slate-100"
+              >
                 {inner}
               </Link>
             ) : (

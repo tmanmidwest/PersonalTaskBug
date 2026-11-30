@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 /**
- * MCP server for the Personal Task & Bug Tracker.
+ * Local (stdio) MCP server for the Personal Task & Bug Tracker.
+ *
+ * Most agents should use the remote endpoint at <your host>/api/mcp instead
+ * (see docs/AI-AGENTS.md). This stdio version is for clients that can only
+ * launch local servers.
  *
  * It is a thin client over the tracker's REST API, so it needs only a base URL
  * and an API token — no direct database access. Run it with:
@@ -15,8 +19,8 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
-  type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
+import { toolsFor } from "./tools";
 
 const BASE = (process.env.TRACKER_URL ?? "").replace(/\/$/, "");
 const TOKEN = process.env.TRACKER_TOKEN ?? "";
@@ -41,75 +45,8 @@ async function api(path: string, init?: RequestInit) {
   return data;
 }
 
-const TYPE_ENUM = ["TASK", "BUG", "FEATURE"];
-const PRIORITY_ENUM = ["LOW", "MEDIUM", "HIGH", "URGENT"];
-
-const TOOLS: Tool[] = [
-  {
-    name: "list_projects",
-    description: "List all projects with their statuses.",
-    inputSchema: { type: "object", properties: {} },
-  },
-  {
-    name: "list_items",
-    description:
-      "List items, optionally filtered by project key, type, or open state.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        project: { type: "string", description: "Project key, e.g. APP" },
-        type: { type: "string", enum: TYPE_ENUM },
-        open: { type: "boolean", description: "Only items not in a done status" },
-        limit: { type: "number" },
-      },
-    },
-  },
-  {
-    name: "create_item",
-    description: "Create a task, bug, or feature in a project.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        project: { type: "string", description: "Project key, e.g. APP" },
-        title: { type: "string" },
-        description: { type: "string" },
-        type: { type: "string", enum: TYPE_ENUM },
-        priority: { type: "string", enum: PRIORITY_ENUM },
-        dueDate: { type: "string", description: "ISO 8601 datetime" },
-      },
-      required: ["project", "title"],
-    },
-  },
-  {
-    name: "update_item",
-    description: "Update fields on an item. Use the item id from list_items.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        id: { type: "string" },
-        title: { type: "string" },
-        description: { type: ["string", "null"] },
-        type: { type: "string", enum: TYPE_ENUM },
-        priority: { type: "string", enum: PRIORITY_ENUM },
-        status: {
-          type: ["string", "null"],
-          description: "Status name in the project",
-        },
-        dueDate: { type: ["string", "null"] },
-      },
-      required: ["id"],
-    },
-  },
-  {
-    name: "add_comment",
-    description: "Add a comment to an item.",
-    inputSchema: {
-      type: "object",
-      properties: { id: { type: "string" }, body: { type: "string" } },
-      required: ["id", "body"],
-    },
-  },
-];
+// Same tool definitions as the remote endpoint (/api/mcp).
+const TOOLS = toolsFor(true);
 
 function text(data: unknown) {
   return {
@@ -126,20 +63,25 @@ async function dispatch(name: string, args: Record<string, unknown>) {
       if (args.project) qs.set("project", String(args.project));
       if (args.type) qs.set("type", String(args.type));
       if (args.open) qs.set("open", "true");
+      if (args.q) qs.set("q", String(args.q));
       if (args.limit) qs.set("limit", String(args.limit));
       return api(`/items?${qs.toString()}`);
     }
+    case "get_item":
+      return api(`/items/${encodeURIComponent(String(args.id))}`);
+    case "create_project":
+      return api("/projects", { method: "POST", body: JSON.stringify(args) });
     case "create_item":
       return api("/items", { method: "POST", body: JSON.stringify(args) });
     case "update_item": {
       const { id, ...patch } = args;
-      return api(`/items/${id}`, {
+      return api(`/items/${encodeURIComponent(String(id))}`, {
         method: "PATCH",
         body: JSON.stringify(patch),
       });
     }
     case "add_comment":
-      return api(`/items/${args.id}/comments`, {
+      return api(`/items/${encodeURIComponent(String(args.id))}/comments`, {
         method: "POST",
         body: JSON.stringify({ body: args.body }),
       });

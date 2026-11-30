@@ -188,6 +188,8 @@ export type ListItemsFilter = {
   projectKey?: string;
   type?: ItemType;
   open?: boolean;
+  /** Case-insensitive substring match on the title. */
+  q?: string;
   limit?: number;
 };
 
@@ -199,6 +201,9 @@ export async function listItems(userId: string, filter: ListItemsFilter = {}) {
         ...(filter.projectKey ? { key: filter.projectKey.toUpperCase() } : {}),
       },
       ...(filter.type ? { type: filter.type } : {}),
+      ...(filter.q
+        ? { title: { contains: filter.q, mode: "insensitive" as const } }
+        : {}),
       ...(filter.open ? { OR: [{ status: null }, { status: { isDone: false } }] } : {}),
     },
     orderBy: [{ priority: "desc" }, { createdAt: "desc" }],

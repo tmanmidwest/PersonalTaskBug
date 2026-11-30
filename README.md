@@ -21,8 +21,9 @@ All four planned steps are done. In place now:
 - **Core app:** quick capture; task/bug/feature boards and lists; per-project
   custom statuses and labels; inline editing, comments, and change history;
   photo/file/link attachments. Mobile-first.
-- **API & MCP:** a token-authenticated REST API (`/api/v1`) and a stdio MCP
-  server that wraps it (see below).
+- **API & MCP:** a token-authenticated REST API (`/api/v1`), a remote MCP
+  endpoint (`/api/mcp`) that Claude, Gemini, and other agents connect to with
+  OAuth sign-in or an API token, and a local stdio MCP server (see below).
 - **Dashboard & Calendar:** an analytics dashboard (open/overdue/due-this-week
   stats, breakdowns by type, priority, and project, plus recent activity) and
   opt-in Google Calendar sync for due dates (see below).
@@ -51,28 +52,37 @@ Endpoints:
 | --- | --- | --- |
 | GET | `/api/v1/projects` | List projects + statuses |
 | POST | `/api/v1/projects` | Create a project |
-| GET | `/api/v1/items` | List items (`?project=&type=&open=&limit=`) |
+| GET | `/api/v1/items` | List items (`?project=&type=&open=&q=&limit=`) |
 | POST | `/api/v1/items` | Create an item (by project `key`) |
 | GET | `/api/v1/items/:id` | Get one item |
 | PATCH | `/api/v1/items/:id` | Update (status by name) |
 | DELETE | `/api/v1/items/:id` | Delete an item |
 | POST | `/api/v1/items/:id/comments` | Add a comment |
 
-Tokens are stored only as SHA-256 hashes, can be given an expiry, and can be
-revoked at any time. Every call is scoped to the token owner's data.
+Tokens are stored only as SHA-256 hashes, are read-only unless you choose
+read & write, can be given an expiry, and can be revoked at any time. Every
+call is scoped to the token owner's data and rate limited.
 
-## MCP server
+## MCP (AI agents)
 
-`src/mcp/server.ts` is a stdio MCP server that wraps the REST API, exposing
-`list_projects`, `list_items`, `create_item`, `update_item`, and
-`add_comment` tools. Point it at your host with an API token:
+**Remote endpoint:** `https://your-host/api/mcp` (Streamable HTTP). This is what
+Claude (web, desktop, phone, Claude Code), Gemini CLI, Cursor, and other agents
+connect to. The Claude app signs in with OAuth (you approve it with your Google
+login); other clients send an API token as a bearer header. Tools:
+`list_projects`, `list_items`, `get_item`, `create_item`, `update_item`,
+`add_comment`, `create_project`.
+
+**See [docs/AI-AGENTS.md](docs/AI-AGENTS.md) for copy-paste setup for each
+agent and the security model.**
+
+**Local stdio server:** `src/mcp/server.ts` exposes the same tools over stdio by
+calling the REST API, for clients that can only launch local servers:
 
 ```bash
 TRACKER_URL=https://your-host TRACKER_TOKEN=ptb_xxx npm run mcp
 ```
 
-Register it with an MCP client (e.g. Claude Desktop) — example
-`claude_desktop_config.json`:
+Example `claude_desktop_config.json`:
 
 ```json
 {
@@ -88,6 +98,8 @@ Register it with an MCP client (e.g. Claude Desktop) — example
   }
 }
 ```
+
+Tool definitions live in `src/mcp/tools.ts` and are shared by both servers.
 
 ## Local development
 
@@ -184,5 +196,7 @@ and back in to approve the scope.
   account".
 - Security headers (`X-Frame-Options`, `nosniff`, referrer and permissions
   policy) are set on every response.
-- API tokens (for the upcoming REST API / MCP server) are stored only as
-  hashes.
+- API tokens, OAuth refresh tokens, and authorization codes are stored only
+  as hashes. Tokens default to read-only, are rate limited, and are
+  revocable; OAuth connections require PKCE and your approval. See
+  [docs/AI-AGENTS.md](docs/AI-AGENTS.md#security).

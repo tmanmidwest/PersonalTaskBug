@@ -4,7 +4,7 @@ import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/session";
-import { generateToken } from "@/lib/tokens";
+import { generateToken, SCOPE_READ, SCOPE_WRITE } from "@/lib/tokens";
 
 /**
  * Creates an API token and returns the raw secret ONCE. Only the hash is
@@ -25,9 +25,15 @@ export async function createApiToken(formData: FormData): Promise<{ raw: string 
       ? new Date(Date.now() + expiresDays * 24 * 60 * 60 * 1000)
       : null;
 
+  // Least privilege: read-only unless write access is asked for explicitly.
+  const scopes =
+    formData.get("access") === "write"
+      ? [SCOPE_READ, SCOPE_WRITE]
+      : [SCOPE_READ];
+
   const { raw, tokenHash, prefix } = generateToken();
   await prisma.apiToken.create({
-    data: { userId: user.id, name, tokenHash, prefix, expiresAt },
+    data: { userId: user.id, name, tokenHash, prefix, expiresAt, scopes },
   });
 
   revalidatePath("/settings");
@@ -37,7 +43,7 @@ export async function createApiToken(formData: FormData): Promise<{ raw: string 
 export async function revokeApiToken(tokenId: string): Promise<void> {
   const user = await requireUser();
   const token = await prisma.apiToken.findFirst({
-    where: { id: tokenId, userId: user.id },
+    where: { id: tokenId, userId: user.id, grantId: null },
   });
   if (!token) throw new Error("Token not found.");
   await prisma.apiToken.update({

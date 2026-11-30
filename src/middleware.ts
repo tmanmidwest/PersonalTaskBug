@@ -28,6 +28,10 @@ export default auth((req) => {
     // Token-authenticated endpoints handle their own auth (Bearer token).
     pathname.startsWith("/api/v1") ||
     pathname.startsWith("/api/mcp") ||
+    // OAuth endpoints for connected apps (consent at /oauth/authorize still
+    // requires a signed-in session).
+    pathname.startsWith("/api/oauth") ||
+    pathname.startsWith("/.well-known/") ||
     pathname.startsWith("/_next") ||
     pathname === "/favicon.ico" ||
     pathname === "/manifest.webmanifest";
@@ -35,7 +39,12 @@ export default auth((req) => {
   if (isPublic) return NextResponse.next();
 
   if (!isAuthed) {
-    return NextResponse.redirect(new URL("/signin", req.nextUrl.origin));
+    const signin = new URL("/signin", req.nextUrl.origin);
+    // Come back here after signing in (e.g. to the OAuth consent screen).
+    if (pathname !== "/") {
+      signin.searchParams.set("callbackUrl", pathname + req.nextUrl.search);
+    }
+    return NextResponse.redirect(signin);
   }
 
   return NextResponse.next();

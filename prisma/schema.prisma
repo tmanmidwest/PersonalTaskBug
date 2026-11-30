@@ -55,6 +55,7 @@ model User {
   activities  Activity[]
   apiTokens   ApiToken[]
   attachments Attachment[]
+  oauthGrants OAuthGrant[]
 }
 
 enum UserRole {
@@ -267,8 +268,63 @@ model ApiToken {
   expiresAt  DateTime?
   revokedAt  DateTime?
   createdAt  DateTime  @default(now())
+  // Set for short-lived access tokens issued through OAuth (e.g. the Claude
+  // app's connector). Null for tokens created by hand in Settings.
+  grantId    String?
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user  User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  grant OAuthGrant? @relation(fields: [grantId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([grantId])
+}
+
+// An app registered through OAuth Dynamic Client Registration (RFC 7591),
+// e.g. Claude's connector. Public clients only: they prove themselves with
+// PKCE, not a secret.
+model OAuthClient {
+  id           String   @id @default(cuid())
+  clientId     String   @unique
+  name         String
+  redirectUris String[]
+  createdAt    DateTime @default(now())
+
+  codes  OAuthCode[]
+  grants OAuthGrant[]
+}
+
+// A one-time authorization code (stored hashed), valid for a few minutes.
+model OAuthCode {
+  id            String    @id @default(cuid())
+  codeHash      String    @unique
+  clientId      String
+  userId        String
+  redirectUri   String
+  codeChallenge String
+  scopes        String[]
+  resource      String?
+  expiresAt     DateTime
+  usedAt        DateTime?
+  createdAt     DateTime  @default(now())
+
+  client OAuthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+}
+
+// What the owner approved for one app. Holds the current (rotating) refresh
+// token. Revoking the grant revokes every access token issued under it.
+model OAuthGrant {
+  id               String    @id @default(cuid())
+  clientId         String
+  userId           String
+  scopes           String[]
+  refreshTokenHash String    @unique
+  lastUsedAt       DateTime?
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+
+  client OAuthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  user   User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokens ApiToken[]
 
   @@index([userId])
 }

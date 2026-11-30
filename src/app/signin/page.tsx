@@ -4,12 +4,30 @@ import { isSetupComplete } from "@/lib/app-config";
 
 export const dynamic = "force-dynamic";
 
-export default async function SignInPage() {
+/**
+ * Only same-site relative paths are allowed as a post-sign-in destination, so
+ * the sign-in page can't be used as an open redirect.
+ */
+function safeCallback(value: string | string[] | undefined): string {
+  const v = Array.isArray(value) ? value[0] : value;
+  if (!v || !v.startsWith("/") || v.startsWith("//") || v.includes("\\")) {
+    return "/";
+  }
+  return v;
+}
+
+export default async function SignInPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ callbackUrl?: string | string[] }>;
+}) {
   // Until the app is configured there is no sign-in provider; send to setup.
   if (!(await isSetupComplete())) redirect("/setup");
 
+  const callbackUrl = safeCallback((await searchParams).callbackUrl);
+
   const session = await auth();
-  if (session?.user) redirect("/");
+  if (session?.user) redirect(callbackUrl);
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-gradient-to-br from-brand-500 via-indigo-500 to-fuchsia-500 p-6">
@@ -31,7 +49,7 @@ export default async function SignInPage() {
             // signIn("google") would throw "Provider not found"; send the user
             // to setup instead.
             if (!(await isSetupComplete())) redirect("/setup");
-            await signIn("google", { redirectTo: "/" });
+            await signIn("google", { redirectTo: callbackUrl });
           }}
         >
           <button

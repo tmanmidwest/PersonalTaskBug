@@ -54,7 +54,11 @@ export function itemFiltersWhere(
   f: ItemFilters,
 ): Prisma.ItemWhereInput {
   const { startOfToday, weekAhead } = dueWindow();
-  const and: Prisma.ItemWhereInput[] = [{ project: { ownerId } }];
+  // Archived projects are put away, so their items stay out of the list,
+  // unless that project is asked for by key.
+  const and: Prisma.ItemWhereInput[] = [
+    { project: f.project ? { ownerId } : { ownerId, archived: false } },
+  ];
   if (f.state === "open") and.push(OPEN_WHERE);
   if (f.state === "done") and.push({ status: { isDone: true } });
   if (f.type) and.push({ type: f.type });

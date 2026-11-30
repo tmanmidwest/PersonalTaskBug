@@ -40,6 +40,17 @@ export default async function ProjectBoardPage({
 
   return (
     <div className="px-4 py-6">
+      {project.archived && (
+        <div className="mx-auto mb-4 flex max-w-6xl flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-100 px-4 py-3 text-sm text-slate-600">
+          <span>🗄 This project is archived and hidden from your active views.</span>
+          <Link
+            href={`/projects/${project.key}/settings`}
+            className="font-semibold text-brand-600 hover:text-brand-700"
+          >
+            Restore in settings →
+          </Link>
+        </div>
+      )}
       <div className="mx-auto mb-5 flex max-w-6xl items-center justify-between">
         <div className="flex items-center gap-3">
           <span

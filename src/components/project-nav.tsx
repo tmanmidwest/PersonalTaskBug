@@ -21,8 +21,14 @@ export function ProjectNav({ projects }: { projects: NavProject[] }) {
       <Link href="/dashboard" className={linkClass(pathname === "/dashboard")}>
         <span>📊</span> Dashboard
       </Link>
-      <div className="mt-4 px-3 text-xs font-semibold uppercase tracking-wide text-slate-400">
+      <div className="mt-4 flex items-center justify-between px-3 text-xs font-semibold uppercase tracking-wide text-slate-400">
         Projects
+        <Link
+          href="/projects"
+          className="normal-case tracking-normal font-medium hover:text-slate-700"
+        >
+          Manage
+        </Link>
       </div>
       {projects.map((p) => {
         const href = `/projects/${p.key}`;

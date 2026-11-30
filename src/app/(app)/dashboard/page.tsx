@@ -16,7 +16,8 @@ export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
   const user = await requireUser();
-  const mine = { project: { ownerId: user.id } };
+  // Archived projects are put away, so they stay out of the dashboard.
+  const mine = { project: { ownerId: user.id, archived: false } };
   const { startOfToday, weekAhead } = dueWindow();
 
   const [

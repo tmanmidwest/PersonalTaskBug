@@ -3,9 +3,8 @@
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/session";
-import { createProject as createProjectService } from "@/server/services/projects";
+import * as projects from "@/server/services/projects";
 
 const projectInput = z.object({
   name: z.string().trim().min(1, "Name is required").max(80),
@@ -31,7 +30,7 @@ export async function createProject(formData: FormData) {
     color: formData.get("color") || undefined,
   });
 
-  await createProjectService(user.id, parsed);
+  await projects.createProject(user.id, parsed);
 
   revalidatePath("/", "layout");
   redirect(`/projects/${parsed.key}`);
@@ -40,39 +39,30 @@ export async function createProject(formData: FormData) {
 export async function updateProject(projectId: string, formData: FormData) {
   const user = await requireUser();
   const parsed = projectInput
-    .partial()
+    .pick({ name: true, description: true, color: true })
     .parse({
-      name: formData.get("name") ?? undefined,
-      key: undefined, // key is immutable to keep item references stable
-      description: formData.get("description") ?? undefined,
-      color: formData.get("color") ?? undefined,
+      name: formData.get("name"),
+      description: (formData.get("description") as string | null) ?? "",
+      color: formData.get("color") || undefined,
     });
 
-  const project = await prisma.project.findFirst({
-    where: { id: projectId, ownerId: user.id },
-  });
-  if (!project) throw new Error("Project not found.");
-
-  await prisma.project.update({
-    where: { id: project.id },
-    data: {
-      name: parsed.name,
-      description: parsed.description,
-      color: parsed.color,
-    },
+  await projects.updateProject(user.id, projectId, {
+    name: parsed.name,
+    // An emptied description clears it.
+    description: parsed.description ? parsed.description : null,
+    color: parsed.color,
   });
   revalidatePath("/", "layout");
 }
 
 export async function setProjectArchived(projectId: string, archived: boolean) {
   const user = await requireUser();
-  const project = await prisma.project.findFirst({
-    where: { id: projectId, ownerId: user.id },
-  });
-  if (!project) throw new Error("Project not found.");
-  await prisma.project.update({
-    where: { id: project.id },
-    data: { archived },
-  });
+  await projects.setProjectArchived(user.id, projectId, archived);
+  revalidatePath("/", "layout");
+}
+
+export async function deleteProject(projectId: string, confirmKey: string) {
+  const user = await requireUser();
+  await projects.deleteProject(user.id, projectId, z.string().max(20).parse(confirmKey));
   revalidatePath("/", "layout");
 }

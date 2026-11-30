@@ -26,7 +26,7 @@ export default async function HomePage({
 
   const items = await prisma.item.findMany({
     where: {
-      project: { ownerId: user.id },
+      project: { ownerId: user.id, archived: false },
       ...(typeFilter ? { type: typeFilter } : {}),
       // Open = not in a status marked "done"
       OR: [{ status: null }, { status: { isDone: false } }],
